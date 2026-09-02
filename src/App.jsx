@@ -1,8 +1,6 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
-
 const GAS_URL = "https://script.google.com/macros/s/AKfycbzVT_SIdh1gAC3-dZq7WkynvtCoN5z6SrhR2jZ4_b7ZbY4UHnDIDR9so0DIpHboo80/exec";
 const TABS = ["Staff", "Shift", "Monthly", "Payment"];
-
 function formatILS(n) { return "₪" + Number(n).toFixed(2); }
 function getTodayStr() {
   const d = new Date();
@@ -30,7 +28,6 @@ function parseDateStr(date) {
   return s.slice(0, 10);
 }
 function getMonthKey(d) { return d.slice(0, 7); }
-
 async function gasGet(action) {
   const res = await fetch(`${GAS_URL}?action=${action}`);
   return res.json();
@@ -39,10 +36,8 @@ async function gasPost(body) {
   const res = await fetch(GAS_URL, { method: "POST", body: JSON.stringify(body) });
   return res.json();
 }
-
 // staff shape: { name, active }
 function initStaff() { return { waitresses: [], bartenders: [] }; }
-
 export default function App() {
   const [tab, setTab] = useState("Shift");
   const [staff, setStaff] = useState(initStaff());
@@ -52,7 +47,6 @@ export default function App() {
   const [syncMsg, setSyncMsg] = useState("");
   const [newWaitress, setNewWaitress] = useState("");
   const [newBartender, setNewBartender] = useState("");
-
   // Shift state
   const [shiftDate, setShiftDate] = useState(getTodayStr());
   const [selectedWaitresses, setSelectedWaitresses] = useState([]);
@@ -66,17 +60,13 @@ export default function App() {
   const [bartenderShare, setBartenderShare] = useState(5);
   const [wDropOpen, setWDropOpen] = useState(false);
   const [bDropOpen, setBDropOpen] = useState(false);
-
   // Monthly
   const [monthFilter, setMonthFilter] = useState(getTodayStr().slice(0, 7));
-
   // Payment
   const [paymentName, setPaymentName] = useState("");
   const [paymentFrom, setPaymentFrom] = useState("");
   const [paymentTo, setPaymentTo] = useState(getTodayStr());
-
   const showSync = (msg, ms = 3000) => { setSyncMsg(msg); setTimeout(() => setSyncMsg(""), ms); };
-
   const loadData = useCallback(async () => {
     setLoading(true);
     setSyncMsg("Loading from Google Sheets...");
@@ -92,7 +82,6 @@ export default function App() {
         });
       }
       if (waitresses.length > 0 || bartenders.length > 0) setStaff({ waitresses, bartenders });
-
       if (Array.isArray(shiftData) && shiftData.length > 1) {
         const shiftMap = {};
         shiftData.slice(1).forEach(row => {
@@ -123,11 +112,8 @@ export default function App() {
     }
     setLoading(false);
   }, []);
-
   useEffect(() => { loadData(); }, [loadData]);
-
   const staffSaving = useRef(false);
-
   async function saveStaffToSheets(newStaffObj) {
     if (staffSaving.current) return;
     staffSaving.current = true;
@@ -141,19 +127,15 @@ export default function App() {
       staffSaving.current = false;
     }
   }
-
   async function addStaffToSheets(role, name) {
     await gasPost({ action: "addStaffMember", role, name, status: "active" });
   }
-
   async function removeStaffFromSheets(role, name) {
     await gasPost({ action: "removeStaffMember", role, name });
   }
-
   async function updateStaffStatusInSheets(role, name, active) {
     await gasPost({ action: "updateStaffStatus", role, name, status: active ? "active" : "inactive" });
   }
-
   async function addStaff(role) {
     const name = role === "waitress" ? newWaitress.trim() : newBartender.trim();
     if (!name) return;
@@ -166,7 +148,6 @@ export default function App() {
     setSaving(false);
     showSync("✅ Staff saved");
   }
-
   async function removeStaff(role, name) {
     const key = role === "waitress" ? "waitresses" : "bartenders";
     const newStaff = { ...staff, [key]: staff[key].filter(s => s.name !== name) };
@@ -174,7 +155,6 @@ export default function App() {
     await removeStaffFromSheets(role, name);
     showSync("✅ Removed");
   }
-
   async function toggleActive(role, name) {
     const key = role === "waitress" ? "waitresses" : "bartenders";
     const person = staff[key].find(s => s.name === name);
@@ -186,10 +166,8 @@ export default function App() {
     setStaff(newStaff);
     await updateStaffStatusInSheets(role, name, newActive);
   }
-
   const activeWaitresses = staff.waitresses.filter(s => s.active).map(s => s.name);
   const activeBartenders = staff.bartenders.filter(s => s.active).map(s => s.name);
-
   function handleDateChange(newDate) {
     setShiftDate(newDate);
     setShiftLoading(true);
@@ -201,7 +179,6 @@ export default function App() {
     setWaitressTips("");
     setBartenderTips("");
     setBartenderShare(5);
-
     // Small delay so state clears visually before loading
     setTimeout(() => {
       setShifts(prev => {
@@ -227,11 +204,9 @@ export default function App() {
       });
     }, 300);
   }
-
   function toggleSelect(name, list, setList) {
     setList(l => l.includes(name) ? l.filter(n => n !== name) : [...l, name]);
   }
-
   async function calculateShift() {
     // Check if shift already exists
     const existing = shifts.find(s => s.date === shiftDate);
@@ -250,7 +225,6 @@ export default function App() {
     const afterPension = afterTransfer;
     const totalWHours = selectedWaitresses.reduce((s, n) => s + (parseFloat(waitressHours[n]) || 0), 0);
     const totalBHours = selectedBartenders.reduce((s, n) => s + (parseFloat(bartenderHours[n]) || 0), 0);
-
     const waitressResults = selectedWaitresses.map(name => {
       const hrs = parseFloat(waitressHours[name]) || 0;
       const share = totalWHours > 0 ? (hrs / totalWHours) * waitressPool : 0;
@@ -258,17 +232,14 @@ export default function App() {
       const myPension = totalWHours > 0 ? (hrs / totalWHours) * pension : 0;
       return { name, hrs, tips: share, pension: myPension, tipPerHourAfter: hrs > 0 ? share / hrs : 0, tipPerHourBefore: hrs > 0 ? shareBeforePension / hrs : 0 };
     });
-
     const bartenderResults = selectedBartenders.map(name => {
       const hrs = parseFloat(bartenderHours[name]) || 0;
       const share = totalBHours > 0 ? (hrs / totalBHours) * bartenderPool : 0;
       return { name, hrs, tips: share, tipPerHour: hrs > 0 ? share / hrs : 0 };
     });
-
     const result = { date: shiftDate, waitressResults, bartenderResults, pension, waitressTips: wTips, bartenderTips: bTips, transferToBartenders, waitressPool, bartenderPool, bartenderSharePct: bartenderShare };
     setShiftResult(result);
     setShifts(prev => [...prev.filter(s => s.date !== shiftDate), result]);
-
     setSaving(true);
     showSync("Saving...");
     try {
@@ -284,7 +255,6 @@ export default function App() {
     }
     setSaving(false);
   }
-
   function copyShiftSummary() {
     if (!shiftResult) return;
     let text = `Shift Summary — ${shiftResult.date}\n\n👩 Waitresses:\n`;
@@ -294,7 +264,6 @@ export default function App() {
     text += `\n💰 Pension collected: ${formatILS(shiftResult.pension)}`;
     navigator.clipboard.writeText(text).then(() => alert("Copied!"));
   }
-
   const monthlyData = useMemo(() => {
     const filtered = shifts.filter(s => getMonthKey(s.date) === monthFilter);
     const wMap = {}, bMap = {};
@@ -311,7 +280,6 @@ export default function App() {
     });
     return { waitresses: wMap, bartenders: bMap };
   }, [shifts, monthFilter]);
-
   const paymentData = useMemo(() => {
     if (!paymentName) return null;
     const isWaitress = staff.waitresses.some(s => s.name === paymentName);
@@ -322,12 +290,11 @@ export default function App() {
         const b = shift.bartenderResults?.find(x => x.name === paymentName);
         const p = w || b;
         if (!p) return null;
-        return { date: shift.date, hrs: p.hrs, tipPerHourBefore: isWaitress ? p.tipPerHourBefore : null, tipPerHourAfter: isWaitress ? p.tipPerHourAfter : p.tipPerHour, total: p.tips };
+        return { date: shift.date, hrs: p.hrs, tipPerHourBefore: isWaitress ? p.tipPerHourBefore : null, tipPerHourAfter: isWaitress ? p.tipPerHourAfter : p.tipPerHour, total: p.tips, totalBeforePension: isWaitress ? p.tips + p.pension : null };
       })
       .filter(Boolean).sort((a, b) => a.date.localeCompare(b.date));
     return { rows, grandTotal: rows.reduce((s, r) => s + r.total, 0), isWaitress };
   }, [paymentName, paymentFrom, paymentTo, shifts, staff]);
-
   if (loading) return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100vh", fontFamily: "system-ui", color: "#6c63ff" }}>
       <div style={{ fontSize: 40, marginBottom: 16 }}>🍽️</div>
@@ -335,18 +302,15 @@ export default function App() {
       <div style={{ fontSize: 13, color: "#aaa", marginTop: 8 }}>Connecting to Google Sheets</div>
     </div>
   );
-
   return (
     <div style={{ fontFamily: "system-ui, sans-serif", maxWidth: 600, margin: "0 auto", padding: 16, background: "#f8f9fa", minHeight: "100vh" }}>
       <h1 style={{ textAlign: "center", color: "#1a1a2e", fontSize: 22, marginBottom: 2 }}>🍽️ Tip Manager</h1>
-      <div style={{ textAlign: "center", fontSize: 11, color: "#bbb", marginBottom: 12, letterSpacing: 1 }}>v2.6</div>
-
+      <div style={{ textAlign: "center", fontSize: 11, color: "#bbb", marginBottom: 12, letterSpacing: 1 }}>v2.7</div>
       {syncMsg && (
         <div style={{ textAlign: "center", fontSize: 12, color: syncMsg.includes("⚠️") ? "#e74c3c" : "#27ae60", marginBottom: 8, padding: "6px 12px", background: "#fff", borderRadius: 8 }}>
           {syncMsg}
         </div>
       )}
-
       {/* Tabs */}
       <div style={{ display: "flex", gap: 6, marginBottom: 20, background: "#fff", borderRadius: 12, padding: 4, boxShadow: "0 1px 4px #0001" }}>
         {TABS.map(t => (
@@ -357,7 +321,6 @@ export default function App() {
           }}>{t}</button>
         ))}
       </div>
-
       {/* ===== STAFF TAB ===== */}
       {tab === "Staff" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -398,20 +361,17 @@ export default function App() {
           ))}
         </div>
       )}
-
       {/* ===== SHIFT TAB ===== */}
       {tab === "Shift" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <Card title="📅 Shift Setup">
             <label style={labelStyle}>Date</label>
             <input type="date" value={shiftDate} onChange={e => handleDateChange(e.target.value)} style={{ ...inputStyle, marginBottom: 12 }} />
-
             {shiftLoading && (
               <div style={{ textAlign: "center", padding: "16px 0", color: "#6c63ff", fontSize: 13, fontWeight: 600 }}>
                 ⏳ Loading shift data...
               </div>
             )}
-
             {!shiftLoading && (
             <div>
             <ShiftDropdown
@@ -426,7 +386,6 @@ export default function App() {
               onSelect={name => toggleSelect(name, selectedWaitresses, setSelectedWaitresses)}
               onHoursChange={(name, val) => setWaitressHours(h => ({ ...h, [name]: val }))}
             />
-
             {/* Bartenders dropdown */}
             <ShiftDropdown
               label="🍹 Bartenders"
@@ -440,7 +399,6 @@ export default function App() {
               onSelect={name => toggleSelect(name, selectedBartenders, setSelectedBartenders)}
               onHoursChange={(name, val) => setBartenderHours(h => ({ ...h, [name]: val }))}
             />
-
             <div style={{ display: "flex", gap: 8, marginBottom: 8, marginTop: 4 }}>
               <div style={{ flex: 1 }}>
                 <label style={labelStyle}>Waitress tips (₪)</label>
@@ -451,7 +409,6 @@ export default function App() {
                 <input type="number" value={bartenderTips} onChange={e => setBartenderTips(e.target.value)} style={inputStyle} placeholder="0" />
               </div>
             </div>
-
             <div style={{ marginBottom: 12 }}>
               <label style={labelStyle}>Bartender share from waitress tips</label>
               <div style={{ display: "flex", gap: 8 }}>
@@ -466,14 +423,12 @@ export default function App() {
                 ))}
               </div>
             </div>
-
             <Btn onClick={calculateShift} full primary disabled={saving}>
               {saving ? "Saving..." : "Calculate & Save Shift"}
             </Btn>
             </div>
             )}
           </Card>
-
           {shiftResult && (
             <Card title={`📊 Results — ${shiftResult.date}`}>
               <div style={{ background: "#f0eeff", borderRadius: 8, padding: 10, marginBottom: 12, fontSize: 13 }}>
@@ -482,7 +437,6 @@ export default function App() {
                 <div>Transfer to bartenders ({shiftResult.bartenderSharePct || 5}%): {formatILS(shiftResult.transferToBartenders)}</div>
                 <div>Waitress pool: {formatILS(shiftResult.waitressPool)} &nbsp;|&nbsp; Bartender pool: {formatILS(shiftResult.bartenderPool)}</div>
               </div>
-
               <div style={{ fontWeight: 700, marginBottom: 6, color: "#6c63ff" }}>👩 Waitresses</div>
               {shiftResult.waitressResults.map(w => (
                 <div key={w.name} style={{ background: "#fff", borderRadius: 8, padding: 10, marginBottom: 8, fontSize: 13 }}>
@@ -491,7 +445,6 @@ export default function App() {
                   <div style={{ color: "#888" }}>Per hour before pension: {formatILS(w.tipPerHourBefore)} &nbsp;|&nbsp; After: {formatILS(w.tipPerHourAfter)}</div>
                 </div>
               ))}
-
               <div style={{ fontWeight: 700, marginBottom: 6, color: "#ff6584", marginTop: 8 }}>🍹 Bartenders</div>
               {shiftResult.bartenderResults.map(b => (
                 <div key={b.name} style={{ background: "#fff", borderRadius: 8, padding: 10, marginBottom: 8, fontSize: 13 }}>
@@ -500,13 +453,11 @@ export default function App() {
                   <div style={{ color: "#888" }}>Per hour: {formatILS(b.tipPerHour)}</div>
                 </div>
               ))}
-
               <Btn onClick={copyShiftSummary} full>📋 Copy Shift Summary</Btn>
             </Card>
           )}
         </div>
       )}
-
       {/* ===== MONTHLY TAB ===== */}
       {tab === "Monthly" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -518,7 +469,6 @@ export default function App() {
               </div>
               <Btn onClick={loadData}>🔄</Btn>
             </div>
-
             <div style={{ fontWeight: 700, color: "#6c63ff", marginBottom: 8 }}>👩 Waitresses</div>
             {Object.keys(monthlyData.waitresses).length === 0 && <div style={{ color: "#aaa", fontSize: 13, marginBottom: 12 }}>No data for this month</div>}
             {Object.entries(monthlyData.waitresses).map(([name, d]) => (
@@ -535,7 +485,6 @@ export default function App() {
                 </div>
               </div>
             ))}
-
             <div style={{ fontWeight: 700, color: "#ff6584", marginBottom: 8, marginTop: 12 }}>🍹 Bartenders</div>
             {Object.keys(monthlyData.bartenders).length === 0 && <div style={{ color: "#aaa", fontSize: 13, marginBottom: 12 }}>No data for this month</div>}
             {Object.entries(monthlyData.bartenders).map(([name, d]) => (
@@ -549,7 +498,6 @@ export default function App() {
                 </div>
               </div>
             ))}
-
             <Btn onClick={() => {
               let text = `Monthly Summary — ${monthFilter}\n\nWaitresses:\nName | Days | Hours | Avg/hr Before | Avg/hr After | Pension | Total\n`;
               Object.entries(monthlyData.waitresses).forEach(([name, d]) => {
@@ -564,7 +512,6 @@ export default function App() {
           </Card>
         </div>
       )}
-
       {/* ===== PAYMENT TAB ===== */}
       {tab === "Payment" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -575,7 +522,6 @@ export default function App() {
               <optgroup label="Waitresses">{staff.waitresses.map(s => <option key={s.name} value={s.name}>{s.name}{!s.active ? " (inactive)" : ""}</option>)}</optgroup>
               <optgroup label="Bartenders">{staff.bartenders.map(s => <option key={s.name} value={s.name}>{s.name}{!s.active ? " (inactive)" : ""}</option>)}</optgroup>
             </select>
-
             <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
               <div style={{ flex: 1 }}>
                 <label style={labelStyle}>From</label>
@@ -586,11 +532,9 @@ export default function App() {
                 <input type="date" value={paymentTo} onChange={e => setPaymentTo(e.target.value)} style={inputStyle} />
               </div>
             </div>
-
             {paymentData && paymentData.rows.length === 0 && (
               <div style={{ color: "#aaa", fontSize: 13, textAlign: "center", padding: 20 }}>No shifts found for this period</div>
             )}
-
             {paymentData && paymentData.rows.length > 0 && (
               <>
                 {paymentData.rows.map(r => (
@@ -600,6 +544,7 @@ export default function App() {
                       <span style={{ color: "#888" }}>Hours:</span><span>{r.hrs}</span>
                       {paymentData.isWaitress && <><span style={{ color: "#888" }}>Tip/hr before pension:</span><span>{formatILS(r.tipPerHourBefore)}</span></>}
                       <span style={{ color: "#888" }}>Tip/hr after pension:</span><span>{formatILS(r.tipPerHourAfter)}</span>
+                      {paymentData.isWaitress && <><span style={{ color: "#888" }}>Total before pension:</span><span>{formatILS(r.totalBeforePension)}</span></>}
                       <span style={{ color: "#888" }}>Total:</span><span style={{ fontWeight: 700 }}>{formatILS(r.total)}</span>
                     </div>
                   </div>
@@ -621,11 +566,9 @@ export default function App() {
     </div>
   );
 }
-
 function ShiftDropdown({ label, color, activeBg, open, onToggle, activeStaff, selected, hours, onSelect, onHoursChange }) {
   const selectedCount = selected.length;
   const missingHours = selected.filter(n => !hours[n] || hours[n] === "").length;
-
   return (
     <div style={{ marginBottom: 14 }}>
       {/* Dropdown trigger */}
@@ -651,7 +594,6 @@ function ShiftDropdown({ label, color, activeBg, open, onToggle, activeStaff, se
         </div>
         <span style={{ color: "#aaa", fontSize: 16, transition: "transform 0.2s", display: "inline-block", transform: open ? "rotate(180deg)" : "rotate(0deg)" }}>▾</span>
       </div>
-
       {/* Dropdown content */}
       {open && (
         <div style={{ border: `2px solid ${color}`, borderTop: "none", borderRadius: "0 0 8px 8px", overflow: "hidden" }}>
@@ -676,10 +618,8 @@ function ShiftDropdown({ label, color, activeBg, open, onToggle, activeStaff, se
                 }}>
                   {isSelected && <span style={{ color: "#fff", fontSize: 13, fontWeight: 700, lineHeight: 1 }}>✓</span>}
                 </div>
-
                 {/* Name */}
                 <span onClick={() => onSelect(name)} style={{ flex: 1, fontWeight: isSelected ? 600 : 400, fontSize: 14, cursor: "pointer" }}>{name}</span>
-
                 {/* Hours input — always visible when selected */}
                 {isSelected && (
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -701,7 +641,6 @@ function ShiftDropdown({ label, color, activeBg, open, onToggle, activeStaff, se
     </div>
   );
 }
-
 function Card({ title, children }) {
   return (
     <div style={{ background: "#fff", borderRadius: 14, padding: 16, boxShadow: "0 1px 6px #0001" }}>
@@ -710,7 +649,6 @@ function Card({ title, children }) {
     </div>
   );
 }
-
 function Btn({ onClick, children, full, primary, disabled }) {
   return (
     <button onClick={onClick} disabled={disabled} style={{
@@ -722,6 +660,5 @@ function Btn({ onClick, children, full, primary, disabled }) {
     }}>{children}</button>
   );
 }
-
 const inputStyle = { width: "100%", padding: "8px 10px", borderRadius: 8, border: "1.5px solid #e0e0e0", fontSize: 13, boxSizing: "border-box", outline: "none" };
 const labelStyle = { fontSize: 12, color: "#888", display: "block", marginBottom: 4 };
