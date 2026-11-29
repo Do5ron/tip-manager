@@ -127,6 +127,7 @@ export default function App() {
   const [shiftResult, setShiftResult] = useState(null);
   const [shiftLoading, setShiftLoading] = useState(false);
   const [saveError, setSaveError] = useState(null); // { date, rows, message } — persists until retried
+  const [staffError, setStaffError] = useState(null); // { message, retry } — persists until retried
   const [bartenderShare, setBartenderShare] = useState(5);
   const [wDropOpen, setWDropOpen] = useState(false);
   const [bDropOpen, setBDropOpen] = useState(false);
@@ -220,32 +221,60 @@ export default function App() {
   async function addStaff(role) {
     const name = role === "waitress" ? newWaitress.trim() : newBartender.trim();
     if (!name) return;
+    role === "waitress" ? setNewWaitress("") : setNewBartender("");
+    await performAddStaff(role, name);
+  }
+  async function performAddStaff(role, name) {
     const key = role === "waitress" ? "waitresses" : "bartenders";
+    const prevStaff = staff;
     const newStaff = { ...staff, [key]: [...staff[key], { name, active: true }] };
     setStaff(newStaff);
-    role === "waitress" ? setNewWaitress("") : setNewBartender("");
     setSaving(true);
-    await addStaffToSheets(role, name);
+    try {
+      await addStaffToSheets(role, name);
+      setStaffError(null);
+      showSync("✅ איש הצוות נשמר");
+    } catch (e) {
+      // Don't let this look like a quiet success — the person shown on screen
+      // was never actually written to the sheet, so undo the optimistic add.
+      setStaff(prevStaff);
+      setStaffError({ message: e.message || "שגיאה לא ידועה", retry: () => performAddStaff(role, name) });
+    }
     setSaving(false);
-    showSync("✅ איש הצוות נשמר");
   }
   async function removeStaff(role, name) {
     const key = role === "waitress" ? "waitresses" : "bartenders";
+    const prevStaff = staff;
     const newStaff = { ...staff, [key]: staff[key].filter(s => s.name !== name) };
     setStaff(newStaff);
-    await removeStaffFromSheets(role, name);
-    showSync("✅ הוסר");
+    try {
+      await removeStaffFromSheets(role, name);
+      setStaffError(null);
+      showSync("✅ הוסר");
+    } catch (e) {
+      // The removal in the sheet failed — put the person back so the screen
+      // doesn't claim they're gone when they're still in the database.
+      setStaff(prevStaff);
+      setStaffError({ message: e.message || "שגיאה לא ידועה", retry: () => removeStaff(role, name) });
+    }
   }
   async function toggleActive(role, name) {
     const key = role === "waitress" ? "waitresses" : "bartenders";
     const person = staff[key].find(s => s.name === name);
     const newActive = !person.active;
+    const prevStaff = staff;
     const newStaff = {
       ...staff,
       [key]: staff[key].map(s => s.name === name ? { ...s, active: newActive } : s)
     };
     setStaff(newStaff);
-    await updateStaffStatusInSheets(role, name, newActive);
+    try {
+      await updateStaffStatusInSheets(role, name, newActive);
+      setStaffError(null);
+    } catch (e) {
+      setStaff(prevStaff);
+      setStaffError({ message: e.message || "שגיאה לא ידועה", retry: () => toggleActive(role, name) });
+    }
   }
   const activeWaitresses = staff.waitresses.filter(s => s.active).map(s => s.name);
   const activeBartenders = staff.bartenders.filter(s => s.active).map(s => s.name);
@@ -412,7 +441,7 @@ export default function App() {
         <ReneeLogo size={22} />
       </div>
       <div style={{ textAlign: "center", fontSize: 12, color: COLORS.muted, marginBottom: 2, letterSpacing: 1, marginTop: 4 }}>ניהול טיפים</div>
-      <div style={{ textAlign: "center", fontSize: 11, color: "#c4c4c4", marginBottom: 12, letterSpacing: 1 }}>v3.0</div>
+      <div style={{ textAlign: "center", fontSize: 11, color: "#c4c4c4", marginBottom: 12, letterSpacing: 1 }}>v3.1</div>
       {syncMsg && (
         <div style={{ textAlign: "center", fontSize: 12, color: syncMsg.includes("⚠️") ? COLORS.error : COLORS.success, marginBottom: 8, padding: "6px 12px", background: COLORS.card, borderRadius: 8, border: `1px solid ${COLORS.border}` }}>
           {syncMsg}
@@ -431,6 +460,14 @@ export default function App() {
       {/* ===== STAFF TAB ===== */}
       {tab === "Staff" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {staffError && (
+            <Card title="⚠️ שגיאת שמירה">
+              <div style={{ color: COLORS.error, marginBottom: 8 }}>{staffError.message} — השינוי לא נשמר בגוגל שיטס עד שתנסו שוב.</div>
+              <Btn onClick={staffError.retry} full disabled={saving}>
+                {saving ? "מנסה שוב..." : "🔄 נסה שוב לשמור"}
+              </Btn>
+            </Card>
+          )}
           {[{ role: "waitress", key: "waitresses", label: "👩 מלצריות", color: COLORS.wine, bg: COLORS.wineTint, newVal: newWaitress, setNew: setNewWaitress, placeholder: "הוספת שם מלצרית..." },
             { role: "bartender", key: "bartenders", label: "🍷 ברמנים", color: COLORS.gold, bg: COLORS.goldTint, newVal: newBartender, setNew: setNewBartender, placeholder: "הוספת שם ברמן/ית..." }
           ].map(({ role, key, label, color, bg, newVal, setNew, placeholder }) => (
