@@ -6,22 +6,24 @@ const TABS = [
   { key: "Monthly", label: "חודשי" },
   { key: "Payment", label: "תשלומים" },
 ];
-// Classic wine-bar palette
+// Clean black & white palette — light page, black as the accent color (not dark mode)
 const COLORS = {
-  wine: "#7c2342",       // burgundy — primary / waitresses
-  wineDark: "#5a1830",
-  wineTint: "#f7e9ed",
-  gold: "#b8894f",       // brass/gold — secondary / bartenders
-  goldTint: "#f6eee2",
-  cream: "#f6f1e9",      // page background
-  card: "#fffdf9",
-  ink: "#2b2017",         // primary text
-  muted: "#8c7f70",       // secondary text
-  border: "#e7ddd0",
-  success: "#4a7c59",
-  error: "#a13a3a",
+  wine: "#161616",        // primary accent / waitresses — near-black
+  wineDark: "#000000",
+  wineTint: "#f1f1f1",    // light elevated surface
+  gold: "#6b6b6b",        // secondary accent / bartenders — mid gray
+  goldTint: "#f4f4f4",
+  cream: "#fafafa",       // page background
+  card: "#ffffff",
+  ink: "#161616",          // primary text
+  muted: "#8a8a8a",        // secondary text
+  border: "#e4e4e4",
+  success: "#2e8b3d",
+  error: "#c0392b",
   errorBg: "#fbeceb",
 };
+const onWine = "#ffffff";  // text color to use on top of COLORS.wine (dark) fills
+const onGold = "#ffffff";  // text color to use on top of COLORS.gold (dark) fills
 function formatILS(n) { return "₪" + Number(n).toFixed(2); }
 function getTodayStr() {
   const d = new Date();
@@ -346,7 +348,7 @@ export default function App() {
     <div dir="rtl" style={{ fontFamily: "system-ui, sans-serif", maxWidth: 600, margin: "0 auto", padding: 16, background: COLORS.cream, minHeight: "100vh" }}>
       <div style={{ textAlign: "center", marginBottom: 2 }}>
         <span style={{ fontSize: 22 }}>🍷</span>
-        <h1 style={{ display: "inline", color: COLORS.wine, fontSize: 22, fontFamily: "Georgia, 'Times New Roman', serif", fontWeight: 700, letterSpacing: 0.5, margin: "0 8px" }}>רנה</h1>
+        <h1 style={{ display: "inline", color: COLORS.ink, fontSize: 22, fontFamily: "system-ui, sans-serif", fontWeight: 800, letterSpacing: 1, margin: "0 8px" }}>רנה</h1>
       </div>
       <div style={{ textAlign: "center", fontSize: 12, color: COLORS.muted, marginBottom: 2 }}>ניהול טיפים</div>
       <div style={{ textAlign: "center", fontSize: 11, color: "#c9bda9", marginBottom: 12, letterSpacing: 1 }}>v2.9</div>
@@ -361,7 +363,7 @@ export default function App() {
           <button key={t.key} onClick={() => setTab(t.key)} style={{
             flex: 1, padding: "10px 0", border: "none", borderRadius: 10, cursor: "pointer",
             background: tab === t.key ? COLORS.wine : "transparent",
-            color: tab === t.key ? "#fff" : COLORS.muted, fontWeight: tab === t.key ? 700 : 400, fontSize: 13,
+            color: tab === t.key ? onWine : COLORS.muted, fontWeight: tab === t.key ? 700 : 400, fontSize: 13,
           }}>{t.label}</button>
         ))}
       </div>
@@ -381,13 +383,13 @@ export default function App() {
               {staff[key].length === 0 && <div style={{ color: COLORS.muted, fontSize: 13 }}>עדיין לא נוספו אנשי צוות</div>}
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {staff[key].map(({ name, active }) => (
-                  <div key={name} style={{ display: "flex", alignItems: "center", gap: 10, background: active ? bg : "#f2f0ec", borderRadius: 8, padding: "10px 14px", opacity: active ? 1 : 0.6 }}>
+                  <div key={name} style={{ display: "flex", alignItems: "center", gap: 10, background: active ? bg : "#f2f2f2", borderRadius: 8, padding: "10px 14px", opacity: active ? 1 : 0.6 }}>
                     <span style={{ flex: 1, fontWeight: 600, fontSize: 14, color: active ? COLORS.ink : "#999" }}>{name}</span>
                     {/* Active toggle */}
                     <div onClick={() => toggleActive(role, name)} style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
                       <div style={{
                         width: 38, height: 20, borderRadius: 10, position: "relative",
-                        background: active ? color : "#ccc", transition: "background 0.2s",
+                        background: active ? color : "#d0d0d0", transition: "background 0.2s",
                       }}>
                         <div style={{
                           position: "absolute", top: 2, right: active ? 20 : 2,
@@ -459,8 +461,8 @@ export default function App() {
                 {[5, 10].map(pct => (
                   <div key={pct} onClick={() => setBartenderShare(pct)} style={{
                     flex: 1, textAlign: "center", padding: "10px 0", borderRadius: 8, cursor: "pointer", fontWeight: 700, fontSize: 14,
-                    background: bartenderShare === pct ? COLORS.gold : "#f0ede7",
-                    color: bartenderShare === pct ? "#fff" : COLORS.muted,
+                    background: bartenderShare === pct ? COLORS.gold : "#f2f2f2",
+                    color: bartenderShare === pct ? onGold : COLORS.muted,
                     border: `2px solid ${bartenderShare === pct ? COLORS.gold : "transparent"}`,
                     transition: "all 0.15s",
                   }}>{pct}%</div>
@@ -602,7 +604,7 @@ export default function App() {
                     </div>
                   </div>
                 ))}
-                <div style={{ background: COLORS.wine, color: "#fff", borderRadius: 10, padding: "12px 16px", textAlign: "center", fontWeight: 700, fontSize: 16, marginTop: 4 }}>
+                <div style={{ background: COLORS.wine, color: onWine, borderRadius: 10, padding: "12px 16px", textAlign: "center", fontWeight: 700, fontSize: 16, marginTop: 4 }}>
                   סה״כ לתשלום ל{paymentName}: {formatILS(paymentData.grandTotal)}
                 </div>
                 <Btn full onClick={() => {
@@ -627,7 +629,7 @@ function ShiftDropdown({ label, color, activeBg, open, onToggle, activeStaff, se
       {/* Dropdown trigger */}
       <div onClick={onToggle} style={{
         display: "flex", alignItems: "center", justifyContent: "space-between",
-        background: open ? activeBg : "#f8f6f2",
+        background: open ? activeBg : "#f8f8f8",
         border: `2px solid ${open ? color : COLORS.border}`,
         borderRadius: open ? "8px 8px 0 0" : 8,
         padding: "10px 14px", cursor: "pointer", transition: "all 0.15s",
@@ -635,7 +637,7 @@ function ShiftDropdown({ label, color, activeBg, open, onToggle, activeStaff, se
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontWeight: 600, fontSize: 13, color: open ? color : COLORS.ink }}>{label}</span>
           {selectedCount > 0 && (
-            <span style={{ background: color, color: "#fff", borderRadius: 20, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>
+            <span style={{ background: color, color: "#ffffff", borderRadius: 20, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>
               נבחרו {selectedCount}
             </span>
           )}
@@ -666,10 +668,10 @@ function ShiftDropdown({ label, color, activeBg, open, onToggle, activeStaff, se
                 <div onClick={() => onSelect(name)} style={{
                   width: 20, height: 20, borderRadius: 4, flexShrink: 0, cursor: "pointer",
                   border: `2px solid ${isSelected ? color : "#ccc"}`,
-                  background: isSelected ? color : "#fff",
+                  background: isSelected ? color : COLORS.card,
                   display: "flex", alignItems: "center", justifyContent: "center",
                 }}>
-                  {isSelected && <span style={{ color: "#fff", fontSize: 13, fontWeight: 700, lineHeight: 1 }}>✓</span>}
+                  {isSelected && <span style={{ color: "#ffffff", fontSize: 13, fontWeight: 700, lineHeight: 1 }}>✓</span>}
                 </div>
                 {/* Name */}
                 <span onClick={() => onSelect(name)} style={{ flex: 1, fontWeight: isSelected ? 600 : 400, fontSize: 14, cursor: "pointer" }}>{name}</span>
@@ -708,10 +710,10 @@ function Btn({ onClick, children, full, primary, disabled }) {
       width: full ? "100%" : "auto", padding: "10px 16px", border: "none", borderRadius: 8,
       cursor: disabled ? "not-allowed" : "pointer",
       background: primary ? COLORS.wine : COLORS.wineTint,
-      color: primary ? "#fff" : COLORS.wine,
+      color: primary ? onWine : COLORS.wine,
       fontWeight: 600, fontSize: 14, marginTop: full ? 8 : 0, opacity: disabled ? 0.6 : 1,
     }}>{children}</button>
   );
 }
-const inputStyle = { width: "100%", padding: "8px 10px", borderRadius: 8, border: `1.5px solid ${COLORS.border}`, fontSize: 13, boxSizing: "border-box", outline: "none", background: "#fff", color: COLORS.ink };
+const inputStyle = { width: "100%", padding: "8px 10px", borderRadius: 8, border: `1.5px solid ${COLORS.border}`, fontSize: 13, boxSizing: "border-box", outline: "none", background: "#ffffff", color: COLORS.ink };
 const labelStyle = { fontSize: 12, color: COLORS.muted, display: "block", marginBottom: 4 };
