@@ -1,6 +1,38 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
-const LOGO_SRC = "data:image/png;base64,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";
 const GAS_URL = "https://script.google.com/macros/s/AKfycbzVT_SIdh1gAC3-dZq7WkynvtCoN5z6SrhR2jZ4_b7ZbY4UHnDIDR9so0DIpHboo80/exec";
+
+// Pure text/CSS wordmark — matches the RENÉE logo style (wide-spaced caps)
+// without depending on any image file, so it can never show a broken-image icon.
+function ReneeLogo({ size = 24, animated = false }) {
+  const letters = ["R", "E", "N", "É", "E"];
+  return (
+    <span dir="ltr" style={{ display: "inline-flex", fontFamily: "Georgia, 'Times New Roman', serif", fontWeight: 400, color: COLORS.ink }}>
+      {letters.map((ch, i) => (
+        <span
+          key={i}
+          style={{
+            fontSize: size,
+            lineHeight: 1,
+            marginLeft: i === letters.length - 1 ? 0 : size * 0.38,
+            display: "inline-block",
+            ...(animated ? { opacity: 0, animation: `renee-letter 0.55s ease-out ${0.15 + i * 0.09}s forwards` } : {}),
+          }}
+        >
+          {ch}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+const FUN_LOADING_MESSAGES = [
+  "מוזגים כוס יין… 🍷",
+  "סופרים את הטיפים…",
+  "בודקים מי עבדה הכי קשה…",
+  "מחשבים פנסיה…",
+  "מסדרים את הבר…",
+  "כמעט מוכן… ✨",
+];
 const TABS = [
   { key: "Staff", label: "צוות" },
   { key: "Shift", label: "משמרת" },
@@ -78,6 +110,8 @@ export default function App() {
   const [staff, setStaff] = useState(initStaff());
   const [shifts, setShifts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [splashDone, setSplashDone] = useState(false);
+  const [funMsgIndex, setFunMsgIndex] = useState(0);
   const [saving, setSaving] = useState(false);
   const [syncMsg, setSyncMsg] = useState("");
   const [newWaitress, setNewWaitress] = useState("");
@@ -149,6 +183,17 @@ export default function App() {
     setLoading(false);
   }, []);
   useEffect(() => { loadData(); }, [loadData]);
+  // Keep the splash screen up for a minimum stretch so it doesn't flash by,
+  // and cycle through a few playful status lines while it's showing.
+  useEffect(() => {
+    const t = setTimeout(() => setSplashDone(true), 2600);
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    if (splashDone && !loading) return;
+    const iv = setInterval(() => setFunMsgIndex(i => (i + 1) % FUN_LOADING_MESSAGES.length), 850);
+    return () => clearInterval(iv);
+  }, [splashDone, loading]);
   const staffSaving = useRef(false);
   async function saveStaffToSheets(newStaffObj) {
     if (staffSaving.current) return;
@@ -338,30 +383,36 @@ export default function App() {
       .filter(Boolean).sort((a, b) => a.date.localeCompare(b.date));
     return { rows, grandTotal: rows.reduce((s, r) => s + r.total, 0), isWaitress };
   }, [paymentName, paymentFrom, paymentTo, shifts, staff]);
-  if (loading) return (
+  if (loading || !splashDone) return (
     <div dir="rtl" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100vh", fontFamily: "system-ui, sans-serif", color: COLORS.ink, background: COLORS.cream }}>
       <style>{`
         @keyframes renee-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes renee-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
         @keyframes renee-dot { 0%, 80%, 100% { opacity: 0.2; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+        @keyframes renee-letter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes renee-fade { 0% { opacity: 0; transform: translateY(4px); } 10% { opacity: 1; transform: translateY(0); } 90% { opacity: 1; } 100% { opacity: 0; transform: translateY(-4px); } }
+        @keyframes renee-glass { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
       `}</style>
-      <img src={LOGO_SRC} alt="Renee" style={{ width: 190, maxWidth: "70vw", animation: "renee-rise 0.7s ease-out" }} />
-      <div style={{ fontSize: 13, color: COLORS.muted, letterSpacing: 2, marginTop: 14, animation: "renee-breathe 2s ease-in-out infinite" }}>ניהול טיפים</div>
-      <div style={{ display: "flex", gap: 6, marginTop: 20 }}>
+      <ReneeLogo size={40} animated />
+      <div style={{ fontSize: 13, color: COLORS.muted, letterSpacing: 2, marginTop: 16, animation: "renee-breathe 2s ease-in-out infinite" }}>ניהול טיפים</div>
+      <div style={{ fontSize: 22, marginTop: 18, animation: "renee-glass 1.6s ease-in-out infinite" }}>🍷</div>
+      <div style={{ display: "flex", gap: 6, marginTop: 16 }}>
         {[0, 1, 2].map(i => (
           <div key={i} style={{ width: 6, height: 6, borderRadius: "50%", background: COLORS.ink, animation: `renee-dot 1.2s ease-in-out ${i * 0.15}s infinite` }} />
         ))}
       </div>
-      <div style={{ fontSize: 12, color: COLORS.muted, marginTop: 16 }}>מתחבר ל-Google Sheets</div>
+      <div key={funMsgIndex} style={{ fontSize: 12, color: COLORS.muted, marginTop: 18, minHeight: 16, animation: "renee-fade 0.85s ease-in-out" }}>
+        {FUN_LOADING_MESSAGES[funMsgIndex]}
+      </div>
     </div>
   );
   return (
     <div dir="rtl" style={{ fontFamily: "system-ui, sans-serif", maxWidth: 600, margin: "0 auto", padding: 16, background: COLORS.cream, minHeight: "100vh" }}>
       <div style={{ textAlign: "center", marginBottom: 2 }}>
-        <img src={LOGO_SRC} alt="Renee" style={{ height: 30 }} />
+        <ReneeLogo size={22} />
       </div>
       <div style={{ textAlign: "center", fontSize: 12, color: COLORS.muted, marginBottom: 2, letterSpacing: 1, marginTop: 4 }}>ניהול טיפים</div>
-      <div style={{ textAlign: "center", fontSize: 11, color: "#c4c4c4", marginBottom: 12, letterSpacing: 1 }}>v2.9</div>
+      <div style={{ textAlign: "center", fontSize: 11, color: "#c4c4c4", marginBottom: 12, letterSpacing: 1 }}>v3.0</div>
       {syncMsg && (
         <div style={{ textAlign: "center", fontSize: 12, color: syncMsg.includes("⚠️") ? COLORS.error : COLORS.success, marginBottom: 8, padding: "6px 12px", background: COLORS.card, borderRadius: 8, border: `1px solid ${COLORS.border}` }}>
           {syncMsg}
