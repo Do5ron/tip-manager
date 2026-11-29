@@ -13,7 +13,7 @@ function ReneeLogo({ size = 24, animated = false }) {
           style={{
             fontSize: size,
             lineHeight: 1,
-            marginLeft: i === letters.length - 1 ? 0 : size * 0.38,
+            marginLeft: i === 0 ? 0 : size * 0.38,
             display: "inline-block",
             ...(animated ? { opacity: 0, animation: `renee-letter 0.55s ease-out ${0.15 + i * 0.09}s forwards` } : {}),
           }}
