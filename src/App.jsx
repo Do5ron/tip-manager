@@ -1,6 +1,27 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 const GAS_URL = "https://script.google.com/macros/s/AKfycbzVT_SIdh1gAC3-dZq7WkynvtCoN5z6SrhR2jZ4_b7ZbY4UHnDIDR9so0DIpHboo80/exec";
-const TABS = ["Staff", "Shift", "Monthly", "Payment"];
+const TABS = [
+  { key: "Staff", label: "צוות" },
+  { key: "Shift", label: "משמרת" },
+  { key: "Monthly", label: "חודשי" },
+  { key: "Payment", label: "תשלומים" },
+];
+// Classic wine-bar palette
+const COLORS = {
+  wine: "#7c2342",       // burgundy — primary / waitresses
+  wineDark: "#5a1830",
+  wineTint: "#f7e9ed",
+  gold: "#b8894f",       // brass/gold — secondary / bartenders
+  goldTint: "#f6eee2",
+  cream: "#f6f1e9",      // page background
+  card: "#fffdf9",
+  ink: "#2b2017",         // primary text
+  muted: "#8c7f70",       // secondary text
+  border: "#e7ddd0",
+  success: "#4a7c59",
+  error: "#a13a3a",
+  errorBg: "#fbeceb",
+};
 function formatILS(n) { return "₪" + Number(n).toFixed(2); }
 function getTodayStr() {
   const d = new Date();
@@ -34,7 +55,18 @@ async function gasGet(action) {
 }
 async function gasPost(body) {
   const res = await fetch(GAS_URL, { method: "POST", body: JSON.stringify(body) });
-  return res.json();
+  let json;
+  try {
+    json = await res.json();
+  } catch (e) {
+    // The server didn't return valid JSON (e.g. an error page) — treat as a real failure
+    // instead of letting it look like nothing happened.
+    throw new Error("השרת החזיר תגובה לא תקינה");
+  }
+  if (json && json.success === false) {
+    throw new Error(json.error || "השרת דיווח על כשלון");
+  }
+  return json;
 }
 // staff shape: { name, active }
 function initStaff() { return { waitresses: [], bartenders: [] }; }
@@ -57,6 +89,7 @@ export default function App() {
   const [bartenderTips, setBartenderTips] = useState("");
   const [shiftResult, setShiftResult] = useState(null);
   const [shiftLoading, setShiftLoading] = useState(false);
+  const [saveError, setSaveError] = useState(null); // { date, rows, message } — persists until retried
   const [bartenderShare, setBartenderShare] = useState(5);
   const [wDropOpen, setWDropOpen] = useState(false);
   const [bDropOpen, setBDropOpen] = useState(false);
@@ -69,7 +102,7 @@ export default function App() {
   const showSync = (msg, ms = 3000) => { setSyncMsg(msg); setTimeout(() => setSyncMsg(""), ms); };
   const loadData = useCallback(async () => {
     setLoading(true);
-    setSyncMsg("Loading from Google Sheets...");
+    setSyncMsg("טוען מ-Google Sheets...");
     try {
       const [staffData, shiftData] = await Promise.all([gasGet("getStaff"), gasGet("getShifts")]);
       const waitresses = [], bartenders = [];
@@ -106,9 +139,9 @@ export default function App() {
         });
         setShifts(Object.values(shiftMap));
       }
-      showSync("✅ Synced");
+      showSync("✅ סונכרן");
     } catch (e) {
-      showSync("⚠️ Could not connect to Google Sheets");
+      showSync("⚠️ לא ניתן להתחבר ל-Google Sheets");
     }
     setLoading(false);
   }, []);
@@ -146,14 +179,14 @@ export default function App() {
     setSaving(true);
     await addStaffToSheets(role, name);
     setSaving(false);
-    showSync("✅ Staff saved");
+    showSync("✅ איש הצוות נשמר");
   }
   async function removeStaff(role, name) {
     const key = role === "waitress" ? "waitresses" : "bartenders";
     const newStaff = { ...staff, [key]: staff[key].filter(s => s.name !== name) };
     setStaff(newStaff);
     await removeStaffFromSheets(role, name);
-    showSync("✅ Removed");
+    showSync("✅ הוסר");
   }
   async function toggleActive(role, name) {
     const key = role === "waitress" ? "waitresses" : "bartenders";
@@ -172,6 +205,7 @@ export default function App() {
     setShiftDate(newDate);
     setShiftLoading(true);
     setShiftResult(null);
+    setSaveError(null);
     setSelectedWaitresses([]);
     setSelectedBartenders([]);
     setWaitressHours({});
@@ -211,7 +245,7 @@ export default function App() {
     // Check if shift already exists
     const existing = shifts.find(s => s.date === shiftDate);
     if (existing) {
-      const confirm = window.confirm(`A shift for ${shiftDate} already exists.\n\nClick OK to replace it, or Cancel to keep the existing data.`);
+      const confirm = window.confirm(`כבר קיימת משמרת לתאריך ${shiftDate}.\n\nלחצ/י אישור כדי להחליף אותה, או ביטול כדי להשאיר את הנתונים הקיימים.`);
       if (!confirm) return;
     }
     const wTips = parseFloat(waitressTips) || 0;
@@ -240,29 +274,35 @@ export default function App() {
     const result = { date: shiftDate, waitressResults, bartenderResults, pension, waitressTips: wTips, bartenderTips: bTips, transferToBartenders, waitressPool, bartenderPool, bartenderSharePct: bartenderShare };
     setShiftResult(result);
     setShifts(prev => [...prev.filter(s => s.date !== shiftDate), result]);
+    const rows = [
+      ...waitressResults.map(w => [shiftDate, "waitress", w.name, w.hrs, w.tips, w.pension, w.tipPerHourBefore, w.tipPerHourAfter, wTips, transferToBartenders, bartenderShare]),
+      ...bartenderResults.map(b => [shiftDate, "bartender", b.name, b.hrs, b.tips, 0, 0, b.tipPerHour, bTips, 0, bartenderShare]),
+    ];
+    await saveShiftToSheets(shiftDate, rows);
+  }
+  async function saveShiftToSheets(date, rows) {
+    setSaveError(null);
     setSaving(true);
-    showSync("Saving...");
+    showSync("שומר...");
     try {
-      await gasPost({ action: "archiveShift", date: shiftDate });
-      const rows = [
-        ...waitressResults.map(w => [shiftDate, "waitress", w.name, w.hrs, w.tips, w.pension, w.tipPerHourBefore, w.tipPerHourAfter, wTips, transferToBartenders, bartenderShare]),
-        ...bartenderResults.map(b => [shiftDate, "bartender", b.name, b.hrs, b.tips, 0, 0, b.tipPerHour, bTips, 0, bartenderShare]),
-      ];
+      await gasPost({ action: "archiveShift", date });
       await gasPost({ action: "saveShift", rows });
-      showSync("✅ Shift saved");
+      showSync("✅ המשמרת נשמרה");
     } catch (e) {
-      showSync("⚠️ Saved locally only");
+      // Don't let this look like a quiet success — nothing was actually written to the
+      // sheet, and the result on screen only lives in memory until it's retried.
+      setSaveError({ date, rows, message: e.message || "שגיאה לא ידועה" });
     }
     setSaving(false);
   }
   function copyShiftSummary() {
     if (!shiftResult) return;
-    let text = `Shift Summary — ${shiftResult.date}\n\n👩 Waitresses:\n`;
-    shiftResult.waitressResults.forEach(w => { text += `- ${w.name}: ${formatILS(w.tips)} (${w.hrs} hrs) | /hr before pension: ${formatILS(w.tipPerHourBefore)} | after: ${formatILS(w.tipPerHourAfter)}\n`; });
-    text += `\n🍹 Bartenders:\n`;
-    shiftResult.bartenderResults.forEach(b => { text += `- ${b.name}: ${formatILS(b.tips)} (${b.hrs} hrs) | /hr: ${formatILS(b.tipPerHour)}\n`; });
-    text += `\n💰 Pension collected: ${formatILS(shiftResult.pension)}`;
-    navigator.clipboard.writeText(text).then(() => alert("Copied!"));
+    let text = `סיכום משמרת — ${shiftResult.date}\n\n👩 מלצריות:\n`;
+    shiftResult.waitressResults.forEach(w => { text += `- ${w.name}: ${formatILS(w.tips)} (${w.hrs} שעות) | לשעה לפני פנסיה: ${formatILS(w.tipPerHourBefore)} | אחרי: ${formatILS(w.tipPerHourAfter)}\n`; });
+    text += `\n🍷 ברמנים:\n`;
+    shiftResult.bartenderResults.forEach(b => { text += `- ${b.name}: ${formatILS(b.tips)} (${b.hrs} שעות) | לשעה: ${formatILS(b.tipPerHour)}\n`; });
+    text += `\n💰 פנסיה שנגבתה: ${formatILS(shiftResult.pension)}`;
+    navigator.clipboard.writeText(text).then(() => alert("הועתק!"));
   }
   const monthlyData = useMemo(() => {
     const filtered = shifts.filter(s => getMonthKey(s.date) === monthFilter);
@@ -296,49 +336,53 @@ export default function App() {
     return { rows, grandTotal: rows.reduce((s, r) => s + r.total, 0), isWaitress };
   }, [paymentName, paymentFrom, paymentTo, shifts, staff]);
   if (loading) return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100vh", fontFamily: "system-ui", color: "#6c63ff" }}>
-      <div style={{ fontSize: 40, marginBottom: 16 }}>🍽️</div>
-      <div style={{ fontSize: 16, fontWeight: 600 }}>Loading Tip Manager...</div>
-      <div style={{ fontSize: 13, color: "#aaa", marginTop: 8 }}>Connecting to Google Sheets</div>
+    <div dir="rtl" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100vh", fontFamily: "system-ui, sans-serif", color: COLORS.wine, background: COLORS.cream }}>
+      <div style={{ fontSize: 40, marginBottom: 16 }}>🍷</div>
+      <div style={{ fontSize: 16, fontWeight: 600 }}>רנה | טוען את ניהול הטיפים...</div>
+      <div style={{ fontSize: 13, color: COLORS.muted, marginTop: 8 }}>מתחבר ל-Google Sheets</div>
     </div>
   );
   return (
-    <div style={{ fontFamily: "system-ui, sans-serif", maxWidth: 600, margin: "0 auto", padding: 16, background: "#f8f9fa", minHeight: "100vh" }}>
-      <h1 style={{ textAlign: "center", color: "#1a1a2e", fontSize: 22, marginBottom: 2 }}>🍽️ Tip Manager</h1>
-      <div style={{ textAlign: "center", fontSize: 11, color: "#bbb", marginBottom: 12, letterSpacing: 1 }}>v2.7</div>
+    <div dir="rtl" style={{ fontFamily: "system-ui, sans-serif", maxWidth: 600, margin: "0 auto", padding: 16, background: COLORS.cream, minHeight: "100vh" }}>
+      <div style={{ textAlign: "center", marginBottom: 2 }}>
+        <span style={{ fontSize: 22 }}>🍷</span>
+        <h1 style={{ display: "inline", color: COLORS.wine, fontSize: 22, fontFamily: "Georgia, 'Times New Roman', serif", fontWeight: 700, letterSpacing: 0.5, margin: "0 8px" }}>רנה</h1>
+      </div>
+      <div style={{ textAlign: "center", fontSize: 12, color: COLORS.muted, marginBottom: 2 }}>ניהול טיפים</div>
+      <div style={{ textAlign: "center", fontSize: 11, color: "#c9bda9", marginBottom: 12, letterSpacing: 1 }}>v2.9</div>
       {syncMsg && (
-        <div style={{ textAlign: "center", fontSize: 12, color: syncMsg.includes("⚠️") ? "#e74c3c" : "#27ae60", marginBottom: 8, padding: "6px 12px", background: "#fff", borderRadius: 8 }}>
+        <div style={{ textAlign: "center", fontSize: 12, color: syncMsg.includes("⚠️") ? COLORS.error : COLORS.success, marginBottom: 8, padding: "6px 12px", background: COLORS.card, borderRadius: 8, border: `1px solid ${COLORS.border}` }}>
           {syncMsg}
         </div>
       )}
       {/* Tabs */}
-      <div style={{ display: "flex", gap: 6, marginBottom: 20, background: "#fff", borderRadius: 12, padding: 4, boxShadow: "0 1px 4px #0001" }}>
+      <div style={{ display: "flex", gap: 6, marginBottom: 20, background: COLORS.card, borderRadius: 12, padding: 4, boxShadow: "0 1px 4px #0001", border: `1px solid ${COLORS.border}` }}>
         {TABS.map(t => (
-          <button key={t} onClick={() => setTab(t)} style={{
+          <button key={t.key} onClick={() => setTab(t.key)} style={{
             flex: 1, padding: "10px 0", border: "none", borderRadius: 10, cursor: "pointer",
-            background: tab === t ? "#6c63ff" : "transparent",
-            color: tab === t ? "#fff" : "#666", fontWeight: tab === t ? 700 : 400, fontSize: 13,
-          }}>{t}</button>
+            background: tab === t.key ? COLORS.wine : "transparent",
+            color: tab === t.key ? "#fff" : COLORS.muted, fontWeight: tab === t.key ? 700 : 400, fontSize: 13,
+          }}>{t.label}</button>
         ))}
       </div>
       {/* ===== STAFF TAB ===== */}
       {tab === "Staff" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {[{ role: "waitress", key: "waitresses", label: "👩 Waitresses", color: "#6c63ff", bg: "#f0eeff", newVal: newWaitress, setNew: setNewWaitress },
-            { role: "bartender", key: "bartenders", label: "🍹 Bartenders", color: "#ff6584", bg: "#fff0f3", newVal: newBartender, setNew: setNewBartender }
-          ].map(({ role, key, label, color, bg, newVal, setNew }) => (
+          {[{ role: "waitress", key: "waitresses", label: "👩 מלצריות", color: COLORS.wine, bg: COLORS.wineTint, newVal: newWaitress, setNew: setNewWaitress, placeholder: "הוספת שם מלצרית..." },
+            { role: "bartender", key: "bartenders", label: "🍷 ברמנים", color: COLORS.gold, bg: COLORS.goldTint, newVal: newBartender, setNew: setNewBartender, placeholder: "הוספת שם ברמן/ית..." }
+          ].map(({ role, key, label, color, bg, newVal, setNew, placeholder }) => (
             <Card key={role} title={label}>
               <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
                 <input value={newVal} onChange={e => setNew(e.target.value)}
                   onKeyDown={e => e.key === "Enter" && addStaff(role)}
-                  placeholder={`Add ${role} name...`} style={inputStyle} />
-                <Btn onClick={() => addStaff(role)} primary disabled={saving}>Add</Btn>
+                  placeholder={placeholder} style={inputStyle} />
+                <Btn onClick={() => addStaff(role)} primary disabled={saving}>הוספה</Btn>
               </div>
-              {staff[key].length === 0 && <div style={{ color: "#aaa", fontSize: 13 }}>No {role}s added yet</div>}
+              {staff[key].length === 0 && <div style={{ color: COLORS.muted, fontSize: 13 }}>עדיין לא נוספו אנשי צוות</div>}
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {staff[key].map(({ name, active }) => (
-                  <div key={name} style={{ display: "flex", alignItems: "center", gap: 10, background: active ? bg : "#f2f2f2", borderRadius: 8, padding: "10px 14px", opacity: active ? 1 : 0.6 }}>
-                    <span style={{ flex: 1, fontWeight: 600, fontSize: 14, color: active ? "#1a1a2e" : "#999" }}>{name}</span>
+                  <div key={name} style={{ display: "flex", alignItems: "center", gap: 10, background: active ? bg : "#f2f0ec", borderRadius: 8, padding: "10px 14px", opacity: active ? 1 : 0.6 }}>
+                    <span style={{ flex: 1, fontWeight: 600, fontSize: 14, color: active ? COLORS.ink : "#999" }}>{name}</span>
                     {/* Active toggle */}
                     <div onClick={() => toggleActive(role, name)} style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
                       <div style={{
@@ -346,14 +390,14 @@ export default function App() {
                         background: active ? color : "#ccc", transition: "background 0.2s",
                       }}>
                         <div style={{
-                          position: "absolute", top: 2, left: active ? 20 : 2,
+                          position: "absolute", top: 2, right: active ? 20 : 2,
                           width: 16, height: 16, borderRadius: "50%", background: "#fff",
-                          transition: "left 0.2s", boxShadow: "0 1px 3px #0003"
+                          transition: "right 0.2s", boxShadow: "0 1px 3px #0003"
                         }} />
                       </div>
-                      <span style={{ fontSize: 11, color: active ? color : "#aaa", fontWeight: 600, width: 44 }}>{active ? "Active" : "Inactive"}</span>
+                      <span style={{ fontSize: 11, color: active ? color : "#aaa", fontWeight: 600, width: 44 }}>{active ? "פעיל/ה" : "לא פעיל/ה"}</span>
                     </div>
-                    <button onClick={() => removeStaff(role, name)} style={{ background: "none", border: "none", cursor: "pointer", color: "#e74c3c", fontSize: 18, lineHeight: 1, padding: "0 2px" }}>×</button>
+                    <button onClick={() => removeStaff(role, name)} style={{ background: "none", border: "none", cursor: "pointer", color: COLORS.error, fontSize: 18, lineHeight: 1, padding: "0 2px" }}>×</button>
                   </div>
                 ))}
               </div>
@@ -364,20 +408,20 @@ export default function App() {
       {/* ===== SHIFT TAB ===== */}
       {tab === "Shift" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <Card title="📅 Shift Setup">
-            <label style={labelStyle}>Date</label>
+          <Card title="📅 הגדרת משמרת">
+            <label style={labelStyle}>תאריך</label>
             <input type="date" value={shiftDate} onChange={e => handleDateChange(e.target.value)} style={{ ...inputStyle, marginBottom: 12 }} />
             {shiftLoading && (
-              <div style={{ textAlign: "center", padding: "16px 0", color: "#6c63ff", fontSize: 13, fontWeight: 600 }}>
-                ⏳ Loading shift data...
+              <div style={{ textAlign: "center", padding: "16px 0", color: COLORS.wine, fontSize: 13, fontWeight: 600 }}>
+                ⏳ טוען נתוני משמרת...
               </div>
             )}
             {!shiftLoading && (
             <div>
             <ShiftDropdown
-              label="👩 Waitresses"
-              color="#6c63ff"
-              activeBg="#f0eeff"
+              label="👩 מלצריות"
+              color={COLORS.wine}
+              activeBg={COLORS.wineTint}
               open={wDropOpen}
               onToggle={() => setWDropOpen(o => !o)}
               activeStaff={activeWaitresses}
@@ -388,9 +432,9 @@ export default function App() {
             />
             {/* Bartenders dropdown */}
             <ShiftDropdown
-              label="🍹 Bartenders"
-              color="#ff6584"
-              activeBg="#fff0f3"
+              label="🍷 ברמנים"
+              color={COLORS.gold}
+              activeBg={COLORS.goldTint}
               open={bDropOpen}
               onToggle={() => setBDropOpen(o => !o)}
               activeStaff={activeBartenders}
@@ -401,59 +445,68 @@ export default function App() {
             />
             <div style={{ display: "flex", gap: 8, marginBottom: 8, marginTop: 4 }}>
               <div style={{ flex: 1 }}>
-                <label style={labelStyle}>Waitress tips (₪)</label>
+                <label style={labelStyle}>טיפים מלצריות (₪)</label>
                 <input type="number" value={waitressTips} onChange={e => setWaitressTips(e.target.value)} style={inputStyle} placeholder="0" />
               </div>
               <div style={{ flex: 1 }}>
-                <label style={labelStyle}>Bartender tips (₪)</label>
+                <label style={labelStyle}>טיפים ברמנים (₪)</label>
                 <input type="number" value={bartenderTips} onChange={e => setBartenderTips(e.target.value)} style={inputStyle} placeholder="0" />
               </div>
             </div>
             <div style={{ marginBottom: 12 }}>
-              <label style={labelStyle}>Bartender share from waitress tips</label>
+              <label style={labelStyle}>אחוז מטיפי המלצריות שעובר לברמנים</label>
               <div style={{ display: "flex", gap: 8 }}>
                 {[5, 10].map(pct => (
                   <div key={pct} onClick={() => setBartenderShare(pct)} style={{
                     flex: 1, textAlign: "center", padding: "10px 0", borderRadius: 8, cursor: "pointer", fontWeight: 700, fontSize: 14,
-                    background: bartenderShare === pct ? "#ff6584" : "#f0f0f0",
-                    color: bartenderShare === pct ? "#fff" : "#888",
-                    border: `2px solid ${bartenderShare === pct ? "#ff6584" : "transparent"}`,
+                    background: bartenderShare === pct ? COLORS.gold : "#f0ede7",
+                    color: bartenderShare === pct ? "#fff" : COLORS.muted,
+                    border: `2px solid ${bartenderShare === pct ? COLORS.gold : "transparent"}`,
                     transition: "all 0.15s",
                   }}>{pct}%</div>
                 ))}
               </div>
             </div>
+            {saveError && (
+              <div style={{ background: COLORS.errorBg, border: `1.5px solid ${COLORS.error}`, borderRadius: 8, padding: 10, marginBottom: 10, fontSize: 13 }}>
+                <div style={{ color: COLORS.error, fontWeight: 700, marginBottom: 4 }}>⚠️ לא נשמר ב-Google Sheets</div>
+                <div style={{ color: COLORS.error, marginBottom: 8 }}>{saveError.message} — המספרים שלמעלה נמצאים רק על המסך הזה עד שהשמירה תצליח.</div>
+                <Btn onClick={() => saveShiftToSheets(saveError.date, saveError.rows)} full disabled={saving}>
+                  {saving ? "מנסה שוב..." : "🔄 נסה שוב לשמור"}
+                </Btn>
+              </div>
+            )}
             <Btn onClick={calculateShift} full primary disabled={saving}>
-              {saving ? "Saving..." : "Calculate & Save Shift"}
+              {saving ? "שומר..." : "חשב ושמור משמרת"}
             </Btn>
             </div>
             )}
           </Card>
           {shiftResult && (
-            <Card title={`📊 Results — ${shiftResult.date}`}>
-              <div style={{ background: "#f0eeff", borderRadius: 8, padding: 10, marginBottom: 12, fontSize: 13 }}>
-                <div>Total waitress tips: {formatILS(shiftResult.waitressTips)}</div>
-                <div>Pension (15%): <strong style={{ color: "#e74c3c" }}>{formatILS(shiftResult.pension)}</strong></div>
-                <div>Transfer to bartenders ({shiftResult.bartenderSharePct || 5}%): {formatILS(shiftResult.transferToBartenders)}</div>
-                <div>Waitress pool: {formatILS(shiftResult.waitressPool)} &nbsp;|&nbsp; Bartender pool: {formatILS(shiftResult.bartenderPool)}</div>
+            <Card title={`📊 תוצאות — ${shiftResult.date}`}>
+              <div style={{ background: COLORS.wineTint, borderRadius: 8, padding: 10, marginBottom: 12, fontSize: 13 }}>
+                <div>סה״כ טיפי מלצריות: {formatILS(shiftResult.waitressTips)}</div>
+                <div>פנסיה (15%): <strong style={{ color: COLORS.error }}>{formatILS(shiftResult.pension)}</strong></div>
+                <div>העברה לברמנים ({shiftResult.bartenderSharePct || 5}%): {formatILS(shiftResult.transferToBartenders)}</div>
+                <div>מאגר מלצריות: {formatILS(shiftResult.waitressPool)} &nbsp;|&nbsp; מאגר ברמנים: {formatILS(shiftResult.bartenderPool)}</div>
               </div>
-              <div style={{ fontWeight: 700, marginBottom: 6, color: "#6c63ff" }}>👩 Waitresses</div>
+              <div style={{ fontWeight: 700, marginBottom: 6, color: COLORS.wine }}>👩 מלצריות</div>
               {shiftResult.waitressResults.map(w => (
-                <div key={w.name} style={{ background: "#fff", borderRadius: 8, padding: 10, marginBottom: 8, fontSize: 13 }}>
-                  <div style={{ fontWeight: 600 }}>{w.name} — {w.hrs} hrs</div>
-                  <div>Tips: <strong>{formatILS(w.tips)}</strong> &nbsp;|&nbsp; w/pension: <strong>{formatILS(w.tips + w.pension)}</strong> &nbsp;|&nbsp; Pension: <strong style={{ color: "#e74c3c" }}>{formatILS(w.pension)}</strong></div>
-                  <div style={{ color: "#888" }}>Per hour before pension: {formatILS(w.tipPerHourBefore)} &nbsp;|&nbsp; After: {formatILS(w.tipPerHourAfter)}</div>
+                <div key={w.name} style={{ background: COLORS.card, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: 10, marginBottom: 8, fontSize: 13 }}>
+                  <div style={{ fontWeight: 600 }}>{w.name} — {w.hrs} שעות</div>
+                  <div>טיפים: <strong>{formatILS(w.tips)}</strong> &nbsp;|&nbsp; עם פנסיה: <strong>{formatILS(w.tips + w.pension)}</strong> &nbsp;|&nbsp; פנסיה: <strong style={{ color: COLORS.error }}>{formatILS(w.pension)}</strong></div>
+                  <div style={{ color: COLORS.muted }}>לשעה לפני פנסיה: {formatILS(w.tipPerHourBefore)} &nbsp;|&nbsp; אחרי: {formatILS(w.tipPerHourAfter)}</div>
                 </div>
               ))}
-              <div style={{ fontWeight: 700, marginBottom: 6, color: "#ff6584", marginTop: 8 }}>🍹 Bartenders</div>
+              <div style={{ fontWeight: 700, marginBottom: 6, color: COLORS.gold, marginTop: 8 }}>🍷 ברמנים</div>
               {shiftResult.bartenderResults.map(b => (
-                <div key={b.name} style={{ background: "#fff", borderRadius: 8, padding: 10, marginBottom: 8, fontSize: 13 }}>
-                  <div style={{ fontWeight: 600 }}>{b.name} — {b.hrs} hrs</div>
-                  <div>Tips: <strong>{formatILS(b.tips)}</strong></div>
-                  <div style={{ color: "#888" }}>Per hour: {formatILS(b.tipPerHour)}</div>
+                <div key={b.name} style={{ background: COLORS.card, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: 10, marginBottom: 8, fontSize: 13 }}>
+                  <div style={{ fontWeight: 600 }}>{b.name} — {b.hrs} שעות</div>
+                  <div>טיפים: <strong>{formatILS(b.tips)}</strong></div>
+                  <div style={{ color: COLORS.muted }}>לשעה: {formatILS(b.tipPerHour)}</div>
                 </div>
               ))}
-              <Btn onClick={copyShiftSummary} full>📋 Copy Shift Summary</Btn>
+              <Btn onClick={copyShiftSummary} full>📋 העתקת סיכום משמרת</Btn>
             </Card>
           )}
         </div>
@@ -461,103 +514,103 @@ export default function App() {
       {/* ===== MONTHLY TAB ===== */}
       {tab === "Monthly" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <Card title="📆 Monthly Summary">
+          <Card title="📆 סיכום חודשי">
             <div style={{ display: "flex", gap: 8, alignItems: "flex-end", marginBottom: 16 }}>
               <div style={{ flex: 1 }}>
-                <label style={labelStyle}>Month</label>
+                <label style={labelStyle}>חודש</label>
                 <input type="month" value={monthFilter} onChange={e => setMonthFilter(e.target.value)} style={inputStyle} />
               </div>
               <Btn onClick={loadData}>🔄</Btn>
             </div>
-            <div style={{ fontWeight: 700, color: "#6c63ff", marginBottom: 8 }}>👩 Waitresses</div>
-            {Object.keys(monthlyData.waitresses).length === 0 && <div style={{ color: "#aaa", fontSize: 13, marginBottom: 12 }}>No data for this month</div>}
+            <div style={{ fontWeight: 700, color: COLORS.wine, marginBottom: 8 }}>👩 מלצריות</div>
+            {Object.keys(monthlyData.waitresses).length === 0 && <div style={{ color: COLORS.muted, fontSize: 13, marginBottom: 12 }}>אין נתונים לחודש זה</div>}
             {Object.entries(monthlyData.waitresses).map(([name, d]) => (
-              <div key={name} style={{ background: "#fff", borderRadius: 8, padding: 10, marginBottom: 8, fontSize: 13 }}>
+              <div key={name} style={{ background: COLORS.card, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: 10, marginBottom: 8, fontSize: 13 }}>
                 <div style={{ fontWeight: 600, marginBottom: 4 }}>{name}</div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 2 }}>
-                  <span style={{ color: "#888" }}>Work days:</span><span>{d.days}</span>
-                  <span style={{ color: "#888" }}>Total hours:</span><span>{d.hours}</span>
-                  <span style={{ color: "#888" }}>Avg/hr before pension:</span><span>{formatILS(d.days > 0 ? d.tipPerHourBeforeSum / d.days : 0)}</span>
-                  <span style={{ color: "#888" }}>Avg/hr after pension:</span><span>{formatILS(d.days > 0 ? d.tipPerHourAfterSum / d.days : 0)}</span>
-                  <span style={{ color: "#888" }}>Total pension:</span><span style={{ color: "#e74c3c" }}>{formatILS(d.pension)}</span>
-                  <span style={{ color: "#888" }}>Total tips after pension:</span><span style={{ fontWeight: 700 }}>{formatILS(d.tips)}</span>
-                  <span style={{ color: "#888" }}>Total tips with pension:</span><span style={{ fontWeight: 700 }}>{formatILS(d.tips + d.pension)}</span>
+                  <span style={{ color: COLORS.muted }}>ימי עבודה:</span><span>{d.days}</span>
+                  <span style={{ color: COLORS.muted }}>סה״כ שעות:</span><span>{d.hours}</span>
+                  <span style={{ color: COLORS.muted }}>ממוצע לשעה לפני פנסיה:</span><span>{formatILS(d.days > 0 ? d.tipPerHourBeforeSum / d.days : 0)}</span>
+                  <span style={{ color: COLORS.muted }}>ממוצע לשעה אחרי פנסיה:</span><span>{formatILS(d.days > 0 ? d.tipPerHourAfterSum / d.days : 0)}</span>
+                  <span style={{ color: COLORS.muted }}>סה״כ פנסיה:</span><span style={{ color: COLORS.error }}>{formatILS(d.pension)}</span>
+                  <span style={{ color: COLORS.muted }}>סה״כ טיפים אחרי פנסיה:</span><span style={{ fontWeight: 700 }}>{formatILS(d.tips)}</span>
+                  <span style={{ color: COLORS.muted }}>סה״כ טיפים כולל פנסיה:</span><span style={{ fontWeight: 700 }}>{formatILS(d.tips + d.pension)}</span>
                 </div>
               </div>
             ))}
-            <div style={{ fontWeight: 700, color: "#ff6584", marginBottom: 8, marginTop: 12 }}>🍹 Bartenders</div>
-            {Object.keys(monthlyData.bartenders).length === 0 && <div style={{ color: "#aaa", fontSize: 13, marginBottom: 12 }}>No data for this month</div>}
+            <div style={{ fontWeight: 700, color: COLORS.gold, marginBottom: 8, marginTop: 12 }}>🍷 ברמנים</div>
+            {Object.keys(monthlyData.bartenders).length === 0 && <div style={{ color: COLORS.muted, fontSize: 13, marginBottom: 12 }}>אין נתונים לחודש זה</div>}
             {Object.entries(monthlyData.bartenders).map(([name, d]) => (
-              <div key={name} style={{ background: "#fff", borderRadius: 8, padding: 10, marginBottom: 8, fontSize: 13 }}>
+              <div key={name} style={{ background: COLORS.card, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: 10, marginBottom: 8, fontSize: 13 }}>
                 <div style={{ fontWeight: 600, marginBottom: 4 }}>{name}</div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 2 }}>
-                  <span style={{ color: "#888" }}>Work days:</span><span>{d.days}</span>
-                  <span style={{ color: "#888" }}>Total hours:</span><span>{d.hours}</span>
-                  <span style={{ color: "#888" }}>Avg/hr:</span><span>{formatILS(d.days > 0 ? d.tipPerHourSum / d.days : 0)}</span>
-                  <span style={{ color: "#888" }}>Total tips:</span><span style={{ fontWeight: 700 }}>{formatILS(d.tips)}</span>
+                  <span style={{ color: COLORS.muted }}>ימי עבודה:</span><span>{d.days}</span>
+                  <span style={{ color: COLORS.muted }}>סה״כ שעות:</span><span>{d.hours}</span>
+                  <span style={{ color: COLORS.muted }}>ממוצע לשעה:</span><span>{formatILS(d.days > 0 ? d.tipPerHourSum / d.days : 0)}</span>
+                  <span style={{ color: COLORS.muted }}>סה״כ טיפים:</span><span style={{ fontWeight: 700 }}>{formatILS(d.tips)}</span>
                 </div>
               </div>
             ))}
             <Btn onClick={() => {
-              let text = `Monthly Summary — ${monthFilter}\n\nWaitresses:\nName | Days | Hours | Avg/hr Before | Avg/hr After | Pension | Total\n`;
+              let text = `סיכום חודשי — ${monthFilter}\n\nמלצריות:\nשם | ימים | שעות | ממוצע לפני | ממוצע אחרי | פנסיה | סה״כ\n`;
               Object.entries(monthlyData.waitresses).forEach(([name, d]) => {
                 text += `${name} | ${d.days} | ${d.hours} | ${formatILS(d.days > 0 ? d.tipPerHourBeforeSum / d.days : 0)} | ${formatILS(d.days > 0 ? d.tipPerHourAfterSum / d.days : 0)} | ${formatILS(d.pension)} | ${formatILS(d.tips)}\n`;
               });
-              text += `\nBartenders:\nName | Days | Hours | Avg/hr | Total\n`;
+              text += `\nברמנים:\nשם | ימים | שעות | ממוצע לשעה | סה״כ\n`;
               Object.entries(monthlyData.bartenders).forEach(([name, d]) => {
                 text += `${name} | ${d.days} | ${d.hours} | ${formatILS(d.days > 0 ? d.tipPerHourSum / d.days : 0)} | ${formatILS(d.tips)}\n`;
               });
-              navigator.clipboard.writeText(text).then(() => alert("Copied!"));
-            }} full>📋 Copy Monthly Summary</Btn>
+              navigator.clipboard.writeText(text).then(() => alert("הועתק!"));
+            }} full>📋 העתקת סיכום חודשי</Btn>
           </Card>
         </div>
       )}
       {/* ===== PAYMENT TAB ===== */}
       {tab === "Payment" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <Card title="💸 Payment Lookup">
-            <label style={labelStyle}>Select staff member</label>
+          <Card title="💸 בדיקת תשלום">
+            <label style={labelStyle}>בחירת איש/אשת צוות</label>
             <select value={paymentName} onChange={e => setPaymentName(e.target.value)} style={{ ...inputStyle, marginBottom: 12 }}>
-              <option value="">-- Select --</option>
-              <optgroup label="Waitresses">{staff.waitresses.map(s => <option key={s.name} value={s.name}>{s.name}{!s.active ? " (inactive)" : ""}</option>)}</optgroup>
-              <optgroup label="Bartenders">{staff.bartenders.map(s => <option key={s.name} value={s.name}>{s.name}{!s.active ? " (inactive)" : ""}</option>)}</optgroup>
+              <option value="">-- בחירה --</option>
+              <optgroup label="מלצריות">{staff.waitresses.map(s => <option key={s.name} value={s.name}>{s.name}{!s.active ? " (לא פעיל/ה)" : ""}</option>)}</optgroup>
+              <optgroup label="ברמנים">{staff.bartenders.map(s => <option key={s.name} value={s.name}>{s.name}{!s.active ? " (לא פעיל/ה)" : ""}</option>)}</optgroup>
             </select>
             <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
               <div style={{ flex: 1 }}>
-                <label style={labelStyle}>From</label>
+                <label style={labelStyle}>מתאריך</label>
                 <input type="date" value={paymentFrom} onChange={e => setPaymentFrom(e.target.value)} style={inputStyle} />
               </div>
               <div style={{ flex: 1 }}>
-                <label style={labelStyle}>To</label>
+                <label style={labelStyle}>עד תאריך</label>
                 <input type="date" value={paymentTo} onChange={e => setPaymentTo(e.target.value)} style={inputStyle} />
               </div>
             </div>
             {paymentData && paymentData.rows.length === 0 && (
-              <div style={{ color: "#aaa", fontSize: 13, textAlign: "center", padding: 20 }}>No shifts found for this period</div>
+              <div style={{ color: COLORS.muted, fontSize: 13, textAlign: "center", padding: 20 }}>לא נמצאו משמרות בטווח הזה</div>
             )}
             {paymentData && paymentData.rows.length > 0 && (
               <>
                 {paymentData.rows.map(r => (
-                  <div key={r.date} style={{ background: "#fff", borderRadius: 8, padding: 10, marginBottom: 8, fontSize: 13 }}>
+                  <div key={r.date} style={{ background: COLORS.card, border: `1px solid ${COLORS.border}`, borderRadius: 8, padding: 10, marginBottom: 8, fontSize: 13 }}>
                     <div style={{ fontWeight: 600, marginBottom: 4 }}>📅 {r.date}</div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 2 }}>
-                      <span style={{ color: "#888" }}>Hours:</span><span>{r.hrs}</span>
-                      {paymentData.isWaitress && <><span style={{ color: "#888" }}>Tip/hr before pension:</span><span>{formatILS(r.tipPerHourBefore)}</span></>}
-                      <span style={{ color: "#888" }}>Tip/hr after pension:</span><span>{formatILS(r.tipPerHourAfter)}</span>
-                      {paymentData.isWaitress && <><span style={{ color: "#888" }}>Total before pension:</span><span>{formatILS(r.totalBeforePension)}</span></>}
-                      <span style={{ color: "#888" }}>Total:</span><span style={{ fontWeight: 700 }}>{formatILS(r.total)}</span>
+                      <span style={{ color: COLORS.muted }}>שעות:</span><span>{r.hrs}</span>
+                      {paymentData.isWaitress && <><span style={{ color: COLORS.muted }}>לשעה לפני פנסיה:</span><span>{formatILS(r.tipPerHourBefore)}</span></>}
+                      <span style={{ color: COLORS.muted }}>לשעה אחרי פנסיה:</span><span>{formatILS(r.tipPerHourAfter)}</span>
+                      {paymentData.isWaitress && <><span style={{ color: COLORS.muted }}>סה״כ לפני פנסיה:</span><span>{formatILS(r.totalBeforePension)}</span></>}
+                      <span style={{ color: COLORS.muted }}>סה״כ:</span><span style={{ fontWeight: 700 }}>{formatILS(r.total)}</span>
                     </div>
                   </div>
                 ))}
-                <div style={{ background: "#6c63ff", color: "#fff", borderRadius: 10, padding: "12px 16px", textAlign: "center", fontWeight: 700, fontSize: 16, marginTop: 4 }}>
-                  Total to pay {paymentName}: {formatILS(paymentData.grandTotal)}
+                <div style={{ background: COLORS.wine, color: "#fff", borderRadius: 10, padding: "12px 16px", textAlign: "center", fontWeight: 700, fontSize: 16, marginTop: 4 }}>
+                  סה״כ לתשלום ל{paymentName}: {formatILS(paymentData.grandTotal)}
                 </div>
                 <Btn full onClick={() => {
-                  let text = `Payment for ${paymentName}\n${paymentFrom || "all"} → ${paymentTo}\n\n`;
-                  paymentData.rows.forEach(r => { text += `${r.date}: ${r.hrs} hrs | After pension: ${formatILS(r.tipPerHourAfter)}/hr | Total: ${formatILS(r.total)}\n`; });
-                  text += `\nTotal to pay: ${formatILS(paymentData.grandTotal)}`;
-                  navigator.clipboard.writeText(text).then(() => alert("Copied!"));
-                }}>📋 Copy Payment Summary</Btn>
+                  let text = `תשלום עבור ${paymentName}\n${paymentFrom || "הכל"} → ${paymentTo}\n\n`;
+                  paymentData.rows.forEach(r => { text += `${r.date}: ${r.hrs} שעות | אחרי פנסיה: ${formatILS(r.tipPerHourAfter)}/שעה | סה״כ: ${formatILS(r.total)}\n`; });
+                  text += `\nסה״כ לתשלום: ${formatILS(paymentData.grandTotal)}`;
+                  navigator.clipboard.writeText(text).then(() => alert("הועתק!"));
+                }}>📋 העתקת סיכום תשלום</Btn>
               </>
             )}
           </Card>
@@ -574,40 +627,40 @@ function ShiftDropdown({ label, color, activeBg, open, onToggle, activeStaff, se
       {/* Dropdown trigger */}
       <div onClick={onToggle} style={{
         display: "flex", alignItems: "center", justifyContent: "space-between",
-        background: open ? activeBg : "#f8f8f8",
-        border: `2px solid ${open ? color : "#e0e0e0"}`,
+        background: open ? activeBg : "#f8f6f2",
+        border: `2px solid ${open ? color : COLORS.border}`,
         borderRadius: open ? "8px 8px 0 0" : 8,
         padding: "10px 14px", cursor: "pointer", transition: "all 0.15s",
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ fontWeight: 600, fontSize: 13, color: open ? color : "#444" }}>{label}</span>
+          <span style={{ fontWeight: 600, fontSize: 13, color: open ? color : COLORS.ink }}>{label}</span>
           {selectedCount > 0 && (
             <span style={{ background: color, color: "#fff", borderRadius: 20, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>
-              {selectedCount} selected
+              נבחרו {selectedCount}
             </span>
           )}
           {missingHours > 0 && (
-            <span style={{ background: "#ffeaa7", color: "#d35400", borderRadius: 20, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>
-              {missingHours} missing hrs
+            <span style={{ background: "#f3dca0", color: "#8a5a10", borderRadius: 20, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>
+              חסרות שעות ל-{missingHours}
             </span>
           )}
         </div>
-        <span style={{ color: "#aaa", fontSize: 16, transition: "transform 0.2s", display: "inline-block", transform: open ? "rotate(180deg)" : "rotate(0deg)" }}>▾</span>
+        <span style={{ color: COLORS.muted, fontSize: 16, transition: "transform 0.2s", display: "inline-block", transform: open ? "rotate(180deg)" : "rotate(0deg)" }}>▾</span>
       </div>
       {/* Dropdown content */}
       {open && (
         <div style={{ border: `2px solid ${color}`, borderTop: "none", borderRadius: "0 0 8px 8px", overflow: "hidden" }}>
           {activeStaff.length === 0 && (
-            <div style={{ padding: "12px 14px", fontSize: 13, color: "#aaa" }}>No active staff. Set them as active in the Staff tab.</div>
+            <div style={{ padding: "12px 14px", fontSize: 13, color: COLORS.muted }}>אין אנשי צוות פעילים. סמנו אותם כפעילים בלשונית צוות.</div>
           )}
           {activeStaff.map((name, i) => {
             const isSelected = selected.includes(name);
             return (
               <div key={name} style={{
                 display: "flex", alignItems: "center", gap: 10,
-                background: isSelected ? activeBg : "#fff",
+                background: isSelected ? activeBg : COLORS.card,
                 padding: "10px 14px",
-                borderTop: i > 0 ? "1px solid #f0f0f0" : "none",
+                borderTop: i > 0 ? `1px solid ${COLORS.border}` : "none",
               }}>
                 {/* Checkbox */}
                 <div onClick={() => onSelect(name)} style={{
@@ -624,13 +677,13 @@ function ShiftDropdown({ label, color, activeBg, open, onToggle, activeStaff, se
                 {isSelected && (
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <input
-                      type="number" min="0" step="0.5" placeholder="hrs"
+                      type="number" min="0" step="0.5" placeholder="שעות"
                       value={hours[name] || ""}
                       onChange={e => onHoursChange(name, e.target.value)}
                       onClick={e => e.stopPropagation()}
-                      style={{ width: 58, padding: "4px 8px", borderRadius: 6, border: `1.5px solid ${hours[name] ? color : "#ffb347"}`, fontSize: 13, outline: "none", textAlign: "center" }}
+                      style={{ width: 58, padding: "4px 8px", borderRadius: 6, border: `1.5px solid ${hours[name] ? color : "#dca94f"}`, fontSize: 13, outline: "none", textAlign: "center" }}
                     />
-                    <span style={{ fontSize: 12, color: "#888" }}>hrs</span>
+                    <span style={{ fontSize: 12, color: COLORS.muted }}>שעות</span>
                   </div>
                 )}
               </div>
@@ -643,8 +696,8 @@ function ShiftDropdown({ label, color, activeBg, open, onToggle, activeStaff, se
 }
 function Card({ title, children }) {
   return (
-    <div style={{ background: "#fff", borderRadius: 14, padding: 16, boxShadow: "0 1px 6px #0001" }}>
-      <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12, color: "#1a1a2e" }}>{title}</div>
+    <div style={{ background: COLORS.card, border: `1px solid ${COLORS.border}`, borderRadius: 14, padding: 16, boxShadow: "0 1px 6px #0001" }}>
+      <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12, color: COLORS.ink }}>{title}</div>
       {children}
     </div>
   );
@@ -654,11 +707,11 @@ function Btn({ onClick, children, full, primary, disabled }) {
     <button onClick={onClick} disabled={disabled} style={{
       width: full ? "100%" : "auto", padding: "10px 16px", border: "none", borderRadius: 8,
       cursor: disabled ? "not-allowed" : "pointer",
-      background: primary ? "#6c63ff" : "#f0eeff",
-      color: primary ? "#fff" : "#6c63ff",
+      background: primary ? COLORS.wine : COLORS.wineTint,
+      color: primary ? "#fff" : COLORS.wine,
       fontWeight: 600, fontSize: 14, marginTop: full ? 8 : 0, opacity: disabled ? 0.6 : 1,
     }}>{children}</button>
   );
 }
-const inputStyle = { width: "100%", padding: "8px 10px", borderRadius: 8, border: "1.5px solid #e0e0e0", fontSize: 13, boxSizing: "border-box", outline: "none" };
-const labelStyle = { fontSize: 12, color: "#888", display: "block", marginBottom: 4 };
+const inputStyle = { width: "100%", padding: "8px 10px", borderRadius: 8, border: `1.5px solid ${COLORS.border}`, fontSize: 13, boxSizing: "border-box", outline: "none", background: "#fff", color: COLORS.ink };
+const labelStyle = { fontSize: 12, color: COLORS.muted, display: "block", marginBottom: 4 };
