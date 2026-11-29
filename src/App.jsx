@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
-const GAS_URL = "https://script.google.com/macros/s/AKfycbzVT_SIdh1gAC3-dZq7WkynvtCoN5z6SrhR2jZ4_b7ZbY4UHnDIDR9so0DIpHboo80/exec";
+const GAS_URL = "https://script.google.com/macros/s/AKfycbzhWCQ0no9IE7MKoghuNloi7VSQoDBHeM185LidgqXiG6e5Q3aD9RlCltz6CUhPkIU/exec";
 
 // Pure text/CSS wordmark — matches the RENÉE logo style (wide-spaced caps)
 // without depending on any image file, so it can never show a broken-image icon.
@@ -441,7 +441,7 @@ export default function App() {
         <ReneeLogo size={22} />
       </div>
       <div style={{ textAlign: "center", fontSize: 12, color: COLORS.muted, marginBottom: 2, letterSpacing: 1, marginTop: 4 }}>ניהול טיפים</div>
-      <div style={{ textAlign: "center", fontSize: 11, color: "#c4c4c4", marginBottom: 12, letterSpacing: 1 }}>v3.1</div>
+      <div style={{ textAlign: "center", fontSize: 11, color: "#c4c4c4", marginBottom: 12, letterSpacing: 1 }}>v3.2</div>
       {syncMsg && (
         <div style={{ textAlign: "center", fontSize: 12, color: syncMsg.includes("⚠️") ? COLORS.error : COLORS.success, marginBottom: 8, padding: "6px 12px", background: COLORS.card, borderRadius: 8, border: `1px solid ${COLORS.border}` }}>
           {syncMsg}
