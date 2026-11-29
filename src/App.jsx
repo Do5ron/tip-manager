@@ -338,20 +338,29 @@ export default function App() {
     return { rows, grandTotal: rows.reduce((s, r) => s + r.total, 0), isWaitress };
   }, [paymentName, paymentFrom, paymentTo, shifts, staff]);
   if (loading) return (
-    <div dir="rtl" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100vh", fontFamily: "system-ui, sans-serif", color: COLORS.wine, background: COLORS.cream }}>
-      <div style={{ fontSize: 40, marginBottom: 16 }}>🍷</div>
-      <div style={{ fontSize: 16, fontWeight: 600 }}>רנה | טוען את ניהול הטיפים...</div>
-      <div style={{ fontSize: 13, color: COLORS.muted, marginTop: 8 }}>מתחבר ל-Google Sheets</div>
+    <div dir="rtl" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100vh", fontFamily: "system-ui, sans-serif", color: COLORS.ink, background: COLORS.cream }}>
+      <style>{`
+        @keyframes renee-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes renee-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+        @keyframes renee-dot { 0%, 80%, 100% { opacity: 0.2; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+      `}</style>
+      <img src="/renee-logo.png" alt="Renee" style={{ width: 190, maxWidth: "70vw", animation: "renee-rise 0.7s ease-out" }} />
+      <div style={{ fontSize: 13, color: COLORS.muted, letterSpacing: 2, marginTop: 14, animation: "renee-breathe 2s ease-in-out infinite" }}>ניהול טיפים</div>
+      <div style={{ display: "flex", gap: 6, marginTop: 20 }}>
+        {[0, 1, 2].map(i => (
+          <div key={i} style={{ width: 6, height: 6, borderRadius: "50%", background: COLORS.ink, animation: `renee-dot 1.2s ease-in-out ${i * 0.15}s infinite` }} />
+        ))}
+      </div>
+      <div style={{ fontSize: 12, color: COLORS.muted, marginTop: 16 }}>מתחבר ל-Google Sheets</div>
     </div>
   );
   return (
     <div dir="rtl" style={{ fontFamily: "system-ui, sans-serif", maxWidth: 600, margin: "0 auto", padding: 16, background: COLORS.cream, minHeight: "100vh" }}>
       <div style={{ textAlign: "center", marginBottom: 2 }}>
-        <span style={{ fontSize: 22 }}>🍷</span>
-        <h1 style={{ display: "inline", color: COLORS.ink, fontSize: 22, fontFamily: "system-ui, sans-serif", fontWeight: 800, letterSpacing: 1, margin: "0 8px" }}>רנה</h1>
+        <img src="/renee-logo.png" alt="Renee" style={{ height: 30 }} />
       </div>
-      <div style={{ textAlign: "center", fontSize: 12, color: COLORS.muted, marginBottom: 2 }}>ניהול טיפים</div>
-      <div style={{ textAlign: "center", fontSize: 11, color: "#c9bda9", marginBottom: 12, letterSpacing: 1 }}>v2.9</div>
+      <div style={{ textAlign: "center", fontSize: 12, color: COLORS.muted, marginBottom: 2, letterSpacing: 1, marginTop: 4 }}>ניהול טיפים</div>
+      <div style={{ textAlign: "center", fontSize: 11, color: "#c4c4c4", marginBottom: 12, letterSpacing: 1 }}>v2.9</div>
       {syncMsg && (
         <div style={{ textAlign: "center", fontSize: 12, color: syncMsg.includes("⚠️") ? COLORS.error : COLORS.success, marginBottom: 8, padding: "6px 12px", background: COLORS.card, borderRadius: 8, border: `1px solid ${COLORS.border}` }}>
           {syncMsg}
